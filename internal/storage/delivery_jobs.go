@@ -59,6 +59,9 @@ func (r *Repository) EnqueueDeliveryJob(ctx context.Context, eventID int64, chan
 }
 
 func (r *Repository) ClaimDeliveryJobs(ctx context.Context, workerID string, limit int, lockFor time.Duration) ([]domain.DeliveryJob, error) {
+	if workerID == "" {
+		return nil, errors.New("delivery claim token is required")
+	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -66,20 +69,30 @@ func (r *Repository) ClaimDeliveryJobs(ctx context.Context, workerID string, lim
 		lockFor = time.Minute
 	}
 	rows, err := r.pool.Query(ctx, `
-		UPDATE delivery_jobs
-		SET status = 'processing', locked_by = $1, locked_until = NOW() + ($2::int * INTERVAL '1 second'), updated_at = NOW()
-		WHERE id IN (
-			SELECT id
+		WITH candidates AS (
+			SELECT id, status AS previous_status
 			FROM delivery_jobs
-			WHERE status = 'pending'
-			  AND attempts < max_attempts
-			  AND next_attempt_at <= NOW()
-			  AND (locked_until IS NULL OR locked_until < NOW())
+			WHERE attempts < max_attempts AND (
+				(status = 'pending' AND next_attempt_at <= NOW() AND (locked_until IS NULL OR locked_until <= NOW()))
+				OR (status = 'processing' AND locked_until <= NOW())
+			)
 			ORDER BY next_attempt_at ASC, id ASC
 			LIMIT $3
 			FOR UPDATE SKIP LOCKED
+		), claimed AS (
+			UPDATE delivery_jobs dj
+			SET status = 'processing', locked_by = $1, locked_until = NOW() + ($2::int * INTERVAL '1 second'), updated_at = NOW()
+			FROM candidates c
+			WHERE dj.id = c.id
+			RETURNING dj.*, c.previous_status
+		), recovered AS (
+			INSERT INTO delivery_attempts(event_id, channel, status, created_at, delivery_job_id)
+			SELECT event_id, channel, 'lease_recovered', updated_at, id
+			FROM claimed WHERE previous_status = 'processing' AND channel = 'http'
+			RETURNING id
 		)
-		RETURNING id, public_id, event_id, channel, destination, payload, status, attempts, max_attempts, next_attempt_at, locked_until, locked_by, last_error, created_at, updated_at, sent_at
+		SELECT id, public_id, event_id, channel, destination, payload, status, attempts, max_attempts, next_attempt_at, locked_until, locked_by, last_error, created_at, updated_at, sent_at
+		FROM claimed ORDER BY next_attempt_at ASC, id ASC
 	`, workerID, durationSeconds(lockFor), limit)
 	if err != nil {
 		return nil, err
@@ -97,12 +110,12 @@ func (r *Repository) ClaimDeliveryJobs(ctx context.Context, workerID string, lim
 	return items, rows.Err()
 }
 
-func (r *Repository) MarkDeliveryJobSent(ctx context.Context, jobID int64) error {
+func (r *Repository) MarkDeliveryJobSent(ctx context.Context, jobID int64, claimToken string) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE delivery_jobs
 		SET status = 'sent', attempts = attempts + 1, locked_until = NULL, locked_by = NULL, last_error = NULL, sent_at = NOW(), updated_at = NOW()
-		WHERE id = $1 AND status = 'processing'
-	`, jobID)
+		WHERE id = $1 AND status = 'processing' AND locked_by = $2
+	`, jobID, claimToken)
 	if err != nil {
 		return err
 	}
@@ -112,7 +125,7 @@ func (r *Repository) MarkDeliveryJobSent(ctx context.Context, jobID int64) error
 	return nil
 }
 
-func (r *Repository) MarkDeliveryJobFailed(ctx context.Context, jobID int64, errText string, retryAfter time.Duration) error {
+func (r *Repository) MarkDeliveryJobFailed(ctx context.Context, jobID int64, claimToken string, errText string, retryAfter time.Duration) error {
 	if retryAfter <= 0 {
 		retryAfter = time.Minute
 	}
@@ -125,8 +138,8 @@ func (r *Repository) MarkDeliveryJobFailed(ctx context.Context, jobID int64, err
 		    locked_by = NULL,
 		    last_error = $3,
 		    updated_at = NOW()
-		WHERE id = $1 AND status = 'processing'
-	`, jobID, durationSeconds(retryAfter), errText)
+		WHERE id = $1 AND status = 'processing' AND locked_by = $4
+	`, jobID, durationSeconds(retryAfter), errText, claimToken)
 	if err != nil {
 		return err
 	}
