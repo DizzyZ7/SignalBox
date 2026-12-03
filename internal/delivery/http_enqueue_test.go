@@ -84,3 +84,7 @@ func (s *enqueueCaptureStore) RecordDeliveryAttempt(_ context.Context, _ int64, 
 func (s *enqueueCaptureStore) GetEventByInternalID(context.Context, int64) (domain.Event, error) {
 	return domain.Event{}, nil
 }
+
+func (s *enqueueCaptureStore) DeferHTTPDeliveryJob(context.Context, int64, string, time.Duration) error {
+	return nil
+}

@@ -26,6 +26,7 @@ function renderEventHistory(data) {
   $("eventHistoryMeta").textContent = `${receipt} · ${formatDate(data.received_at)} · ${data.event_id} · ${data.delivery_count} HTTP deliveries · ${data.attempt_count} completed attempts (queue counters)${data.has_more ? " · Showing latest 100 records" : ""}`;
   const labels = {
     queued: "Delivery queued", sent: "Delivered", failed: "Failed (final)", retry_scheduled: "Retry scheduled",
+    circuit_deferred: "Circuit open — deferred without an attempt",
     legacy_sent: "Legacy success (details unknown)", legacy_failed: "Legacy failure (retry unknown)",
     legacy_queued: "Legacy queue record (delivery unknown)", enqueue_failed: "Enqueue failed", replay_requested: "Replay request accepted", manual_retry_requested: "Manual retry request accepted",
   };

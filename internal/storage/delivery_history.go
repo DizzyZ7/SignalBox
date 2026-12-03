@@ -89,7 +89,7 @@ func (r *Repository) ListHTTPDeliveryHistory(ctx context.Context, eventID int64,
 			                         ELSE a.status END,
 			       j.public_id, a.attempt_number, a.http_status, a.next_retry_at, 2, a.id
 			FROM delivery_attempts a LEFT JOIN jobs j ON j.id = a.delivery_job_id
-			WHERE a.event_id = $1 AND a.channel = 'http' AND (a.status IN ('failed', 'sent', 'retry_scheduled', 'enqueue_failed') OR (a.status = 'queued' AND NOT EXISTS (SELECT 1 FROM jobs)))
+			WHERE a.event_id = $1 AND a.channel = 'http' AND (a.status IN ('failed', 'sent', 'retry_scheduled', 'enqueue_failed', 'circuit_deferred') OR (a.status = 'queued' AND NOT EXISTS (SELECT 1 FROM jobs)))
 			UNION ALL
 			SELECT a.created_at, 'replay_requested', NULL, NULL, NULL, NULL, 3, a.id
 			FROM admin_audit_events a WHERE a.action = 'events:replay' AND a.target_id = $2 AND a.status_code BETWEEN 200 AND 299
