@@ -241,7 +241,7 @@ func (n *TelegramNotifier) deliverHTTP(ctx context.Context, job domain.DeliveryJ
 		return
 	}
 
-	provider := &HTTPForwardProvider{client: n.client}
+	provider := NewHTTPForwardProvider()
 	n.completeHTTPJob(job, provider.Deliver(ctx, job, event))
 }
 

@@ -49,7 +49,15 @@ localhost
 loopback, link-local, multicast and unspecified IPv6 targets
 ```
 
-SignalBox validates both literal IP hosts and DNS resolution results before sending an HTTP forwarding request. Unsafe targets are marked as failed delivery jobs instead of being called.
+The dedicated HTTP-forwarding transport resolves DNS at connection time, checks every returned address and connects only to a validated numeric IP. The original URL hostname remains the HTTP Host and TLS SNI/certificate verification name. DNS is checked again for each new request; connections are not pooled. A mixed public/private DNS answer fails closed. Special-purpose IPv4/IPv6 ranges (including CGNAT, link-local, documentation, IPv6 transition and selected cloud infrastructure addresses) are rejected conservatively.
+
+Redirects are never followed, including same-origin redirects. Use the final endpoint URL: a 3xx is a failed attempt with its observed HTTP status. HTTP_PROXY, HTTPS_PROXY and the default HTTP transport are not used for forwarding. Deployments requiring an outbound proxy must use a supported network-level egress policy rather than relying on these environment variables. Telegram transport is unchanged.
+
+Transport errors and response bodies are not persisted for new HTTP attempts; only a bounded generic error or HTTP status is stored. Historical errors are not rewritten. Existing retry budgets remain in force. As defense in depth, enforce egress ACLs at the network layer: application-level IP filtering cannot identify every private route behind a globally addressed IP.
+
+## Regression tests
+
+Run `go test -race ./internal/security ./internal/delivery` and `go vet ./internal/security ./internal/delivery`. The security tests use deterministic DNS answers and a test-only local dial adapter with real HTTP/TLS servers; no public host is contacted. The historical proxy-based delivery-history demo is only compatible with pre-hardening binaries. See the script help; do not weaken the production transport to run local demos.
 
 For private self-hosted topologies, prefer routing through an explicit public/internal gateway. A future allowlist-based configuration can be added without weakening the hosted/default security model.
 

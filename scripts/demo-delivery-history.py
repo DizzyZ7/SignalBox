@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only real PostgreSQL + HTTP receiver demo; no mocks or production DB."""
+"""Historical local PostgreSQL + HTTP proxy demo (pre-SSRF-hardening binaries only)."""
 import argparse
 import contextlib
 import http.server
@@ -156,9 +156,12 @@ def demo(base_bin, new_bin):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--receiver', action='store_true')
+    parser.add_argument('--legacy-proxy', action='store_true', help='explicitly acknowledge that both binaries predate hardened forwarding')
     parser.add_argument('--base-bin')
     parser.add_argument('--new-bin')
     args = parser.parse_args()
+    if not args.receiver and not args.legacy_proxy:
+        parser.error('proxy demo is legacy-only; pass --legacy-proxy for historical binaries, not hardened builds')
     with http.server.ThreadingHTTPServer(('127.0.0.1', 18081), Receiver) as server:
         if args.receiver:
             server.serve_forever()
