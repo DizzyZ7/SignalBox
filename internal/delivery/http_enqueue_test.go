@@ -15,29 +15,16 @@ func TestEnqueueHTTPUsesProviderPayload(t *testing.T) {
 	forwardURL := " https://example.com/provider-hook "
 	event := domain.Event{ID: 42, Payload: []byte(`{"type":"provider.test"}`)}
 	source := domain.Source{PublicID: "src_test", ForwardURL: &forwardURL}
-
-	n.enqueueHTTP(event, source)
-
-	if !store.enqueued {
-		t.Fatal("expected delivery job to be enqueued")
+	plan, err := n.PlanDeliveries(event, source)
+	if err != nil || len(plan) != 1 {
+		t.Fatalf("plan length=%d err=%v", len(plan), err)
 	}
-	if store.eventID != event.ID {
-		t.Fatalf("eventID = %d, want %d", store.eventID, event.ID)
+	job := plan[0]
+	if job.Channel != HTTPForwardChannel || job.Destination != "https://example.com/provider-hook" || string(job.Payload) != string(event.Payload) || job.MaxAttempts != 3 {
+		t.Fatal("incorrect HTTP plan")
 	}
-	if store.channel != HTTPForwardChannel {
-		t.Fatalf("channel = %q, want %q", store.channel, HTTPForwardChannel)
-	}
-	if store.destination != "https://example.com/provider-hook" {
-		t.Fatalf("destination = %q", store.destination)
-	}
-	if string(store.payload) != string(event.Payload) {
-		t.Fatalf("payload = %s, want %s", store.payload, event.Payload)
-	}
-	if store.maxAttempts != 3 {
-		t.Fatalf("maxAttempts = %d, want 3", store.maxAttempts)
-	}
-	if len(store.attempts) != 1 || store.attempts[0] != "http:queued" {
-		t.Fatalf("attempts = %#v", store.attempts)
+	if store.enqueued || len(store.attempts) != 0 {
+		t.Fatal("planner performed a storage side effect")
 	}
 }
 

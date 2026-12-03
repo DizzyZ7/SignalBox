@@ -72,64 +72,6 @@ func (n *TelegramNotifier) canHTTPForward(source domain.Source) bool {
 	return n != nil && n.store != nil && source.ForwardURL != nil && strings.TrimSpace(*source.ForwardURL) != ""
 }
 
-func (n *TelegramNotifier) Notify(event domain.Event, source domain.Source) {
-	if n == nil || n.store == nil {
-		return
-	}
-	if n.canTelegramNotify(source) {
-		n.enqueueTelegram(event, source)
-	}
-	if n.canHTTPForward(source) {
-		n.enqueueHTTP(event, source)
-	}
-}
-
-func (n *TelegramNotifier) enqueueTelegram(event domain.Event, source domain.Source) {
-	chatID := n.chatIDFor(source)
-	text := formatTelegramMessage(event, source)
-	if source.TelegramTemplate != nil && strings.TrimSpace(*source.TelegramTemplate) != "" {
-		customText, err := RenderTelegramTemplate(*source.TelegramTemplate, event, source)
-		if err != nil {
-			n.log.Error("telegram template render failed", slog.Int64("event_id", event.ID), slog.String("source_id", source.PublicID), slog.String("error", err.Error()))
-			n.store.RecordDeliveryAttempt(context.Background(), event.ID, "telegram", "template_failed", stringPtr(err.Error()))
-		} else if strings.TrimSpace(customText) != "" {
-			text = customText
-		}
-	}
-	body, err := json.Marshal(map[string]any{"chat_id": chatID, "text": text, "parse_mode": "HTML", "disable_web_page_preview": true})
-	if err != nil {
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := n.store.EnqueueDeliveryJob(ctx, event.ID, "telegram", chatID, body, n.maxAttempts); err != nil {
-		n.log.Error("enqueue telegram delivery failed", slog.Int64("event_id", event.ID), slog.String("error", err.Error()))
-		n.store.RecordDeliveryAttempt(context.Background(), event.ID, "telegram", "enqueue_failed", stringPtr(err.Error()))
-		return
-	}
-	n.store.RecordDeliveryAttempt(context.Background(), event.ID, "telegram", "queued", nil)
-}
-
-func (n *TelegramNotifier) enqueueHTTP(event domain.Event, source domain.Source) {
-	provider := NewHTTPForwardProvider()
-	job, err := provider.BuildJobPayload(context.Background(), event, source)
-	if err != nil {
-		n.log.Error("build http delivery job failed", slog.Int64("event_id", event.ID), slog.String("source_id", source.PublicID), slog.String("error", err.Error()))
-		n.store.RecordDeliveryAttempt(context.Background(), event.ID, HTTPForwardChannel, "enqueue_failed", stringPtr(err.Error()))
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := n.store.EnqueueDeliveryJob(ctx, event.ID, job.Channel, job.Destination, job.Payload, n.maxAttempts); err != nil {
-		n.log.Error("enqueue http delivery failed", slog.Int64("event_id", event.ID), slog.String("error", err.Error()))
-		n.store.RecordDeliveryAttempt(context.Background(), event.ID, job.Channel, "enqueue_failed", stringPtr(err.Error()))
-		return
-	}
-	n.store.RecordDeliveryAttempt(context.Background(), event.ID, job.Channel, "queued", nil)
-}
-
 func (n *TelegramNotifier) chatIDFor(source domain.Source) string {
 	if n == nil {
 		return ""

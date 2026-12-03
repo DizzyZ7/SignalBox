@@ -58,23 +58,17 @@ func (s *Server) sendSourceTestEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	event, isNew, err := s.repo.InsertEvent(r.Context(), source, payload, canonical, clientIP(r), r.UserAgent())
+	event, isNew, count, err := s.repo.InsertEventWithDeliveries(r.Context(), source, payload, canonical, clientIP(r), r.UserAgent(), s.deliveryPlanner())
 	if err != nil {
-		s.log.Error("insert test event failed", "error", err.Error(), "source_id", source.PublicID)
+		s.log.Error("insert test event and delivery jobs failed", "source_id", source.PublicID)
 		writeError(w, http.StatusInternalServerError, "internal error", requestID(r))
 		return
-	}
-
-	queued := false
-	if isNew && s.notifier != nil {
-		s.notifier.Notify(event, source)
-		queued = true
 	}
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status": "accepted",
 		"is_new": isNew,
-		"queued": queued,
+		"queued": count > 0,
 		"event":  event,
 	})
 }

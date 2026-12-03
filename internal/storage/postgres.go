@@ -316,9 +316,16 @@ func (r *Repository) RotateSourceToken(ctx context.Context, id string, token str
 }
 
 func (r *Repository) InsertEvent(ctx context.Context, source domain.Source, payload map[string]any, canonical []byte, ip, ua string) (domain.Event, bool, error) {
+	event, isNew, _, err := r.InsertEventWithDeliveries(ctx, source, payload, canonical, ip, ua, nil)
+	return event, isNew, err
+}
+
+// InsertEventWithDeliveries commits deduplication, event and all planned jobs
+// together. The planner must be local and side-effect-free (no network or DB).
+func (r *Repository) InsertEventWithDeliveries(ctx context.Context, source domain.Source, payload map[string]any, canonical []byte, ip, ua string, planner domain.DeliveryPlanner) (domain.Event, bool, int, error) {
 	publicID, err := security.RandomUUID()
 	if err != nil {
-		return domain.Event{}, false, err
+		return domain.Event{}, false, 0, err
 	}
 	event := domain.Event{
 		PublicID:    publicID,
@@ -333,13 +340,13 @@ func (r *Repository) InsertEvent(ctx context.Context, source domain.Source, payl
 	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return domain.Event{}, false, err
+		return domain.Event{}, false, 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	result, err := tx.Exec(ctx, `INSERT INTO event_dedup_keys(source_id, payload_hash) VALUES($1, $2) ON CONFLICT DO NOTHING`, source.ID, event.PayloadHash)
 	if err != nil {
-		return domain.Event{}, false, err
+		return domain.Event{}, false, 0, err
 	}
 	isNew := result.RowsAffected() == 1
 	event.IsDuplicate = !isNew
@@ -352,10 +359,7 @@ func (r *Repository) InsertEvent(ctx context.Context, source domain.Source, payl
 		&event.ID, &event.PublicID, &event.SourceID, &eventType, &origin, &externalID, &event.Payload, &event.PayloadHash, &eventIP, &userAgent, &event.IsDuplicate, &event.CreatedAt,
 	)
 	if err != nil {
-		return domain.Event{}, false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return domain.Event{}, false, err
+		return domain.Event{}, false, 0, err
 	}
 	event.EventType = nullStringPtr(eventType)
 	event.Origin = nullStringPtr(origin)
@@ -363,7 +367,21 @@ func (r *Repository) InsertEvent(ctx context.Context, source domain.Source, payl
 	event.IP = nullStringPtr(eventIP)
 	event.UserAgent = nullStringPtr(userAgent)
 	event.Source = &source
-	return event, isNew, nil
+	queued := 0
+	if isNew && planner != nil {
+		plan, err := planner(event, source)
+		if err != nil {
+			return domain.Event{}, false, 0, err
+		}
+		if err := insertPlannedDeliveries(ctx, tx, event.ID, plan); err != nil {
+			return domain.Event{}, false, 0, err
+		}
+		queued = len(plan)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Event{}, false, 0, err
+	}
+	return event, isNew, queued, nil
 }
 
 func (r *Repository) ListEvents(ctx context.Context, filter domain.EventFilter) ([]domain.Event, error) {
