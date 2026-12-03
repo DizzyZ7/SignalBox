@@ -101,8 +101,12 @@ func (p *HTTPForwardProvider) Deliver(ctx context.Context, job domain.DeliveryJo
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		errText := strings.TrimSpace(fmt.Sprintf("http forward status %d %s", resp.StatusCode, string(body)))
-		return ProviderFailed(errText, true, int64(retryAfter(resp, backoff(job.Attempts)).Seconds()))
+		result := ProviderFailed(errText, true, int64(retryAfter(resp, backoff(job.Attempts)).Seconds()))
+		result.HTTPStatus = resp.StatusCode
+		return result
 	}
 
-	return ProviderSent()
+	result := ProviderSent()
+	result.HTTPStatus = resp.StatusCode
+	return result
 }

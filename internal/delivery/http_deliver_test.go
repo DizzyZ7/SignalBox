@@ -42,7 +42,7 @@ func TestDeliverHTTPDispatchesProviderFailure(t *testing.T) {
 	if !strings.Contains(store.failText, "unsafe http forward destination") {
 		t.Fatalf("failText = %q", store.failText)
 	}
-	if len(store.attempts) != 1 || store.attempts[0] != "http:failed" {
+	if len(store.attempts) != 0 {
 		t.Fatalf("attempts = %#v", store.attempts)
 	}
 }
@@ -62,6 +62,14 @@ func (s *httpDeliverCaptureStore) EnqueueDeliveryJob(context.Context, int64, str
 
 func (s *httpDeliverCaptureStore) ClaimDeliveryJobs(context.Context, string, int, time.Duration) ([]domain.DeliveryJob, error) {
 	return nil, nil
+}
+
+func (s *httpDeliverCaptureStore) CompleteHTTPDeliveryJob(_ context.Context, _ int64, sent bool, errText string, retryAfter time.Duration, _ int) error {
+	s.sent = sent
+	s.failed = !sent
+	s.failText = errText
+	s.retryDelay = retryAfter
+	return nil
 }
 
 func (s *httpDeliverCaptureStore) MarkDeliveryJobSent(context.Context, int64) error {

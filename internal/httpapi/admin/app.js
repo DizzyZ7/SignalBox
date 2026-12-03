@@ -359,9 +359,13 @@ async function loadEvents() {
       <td><code title="${escapeHTML(item.id)}">${escapeHTML(shortID(item.id))}</code></td>
       <td>${item.is_duplicate ? '<span class="badge warn">duplicate</span>' : '<span class="badge ok">unique</span>'}</td>
       <td>${escapeHTML(formatDate(item.created_at))}</td>
-      <td><button class="secondary" data-replay="${escapeHTML(item.id)}">Replay</button></td>
+      <td><div class="action-row"><button class="secondary" data-event-history="${escapeHTML(item.id)}">Details</button><button class="secondary" data-replay="${escapeHTML(item.id)}">Replay</button></div></td>
     </tr>
   `).join("");
+
+  table.querySelectorAll("[data-event-history]").forEach((button) => {
+    button.addEventListener("click", () => openEventHistory(button.dataset.eventHistory));
+  });
 
   table.querySelectorAll("[data-replay]").forEach((button) => {
     button.addEventListener("click", () => replayEvent(button.dataset.replay, button));
@@ -374,6 +378,7 @@ async function replayEvent(id, button) {
     await api(`/v1/events/${encodeURIComponent(id)}/replay`, { method: "POST" });
     await loadDeliveries();
     await loadStats();
+    if (selectedHistoryEvent() === id) await loadEventHistory(id);
     log(`event replay queued: ${id}`);
   } finally {
     button.disabled = false;
@@ -408,7 +413,7 @@ async function loadDeliveries() {
       <td><code title="${escapeHTML(item.id)}">${escapeHTML(shortID(item.id))}</code></td>
       <td>${escapeHTML(item.channel)}</td>
       <td>${escapeHTML(item.attempts ?? 0)} / ${escapeHTML(item.max_attempts ?? "—")}</td>
-      <td>${item.last_error ? escapeHTML(item.last_error).slice(0, 160) : "—"}</td>
+      <td>${item.last_error ? (item.channel === "http" ? "HTTP delivery error (see event history)" : escapeHTML(item.last_error).slice(0, 160)) : "—"}</td>
       <td>${item.status === "failed" || item.status === "pending" ? `<button class="secondary" data-retry="${escapeHTML(item.id)}">Retry</button>` : "—"}</td>
     </tr>
   `).join("");
@@ -430,6 +435,7 @@ async function retryDelivery(id, button) {
     await api(`/v1/deliveries/${encodeURIComponent(id)}/retry`, { method: "POST" });
     await loadDeliveries();
     await loadStats();
+    if (selectedHistoryEvent()) await loadEventHistory(selectedHistoryEvent());
     log(`delivery retry scheduled: ${id}`);
   } finally {
     button.disabled = false;
@@ -437,10 +443,12 @@ async function retryDelivery(id, button) {
 }
 
 async function refreshAll() {
+  clearHistoryPanel();
   try {
     setStatus("Connecting…", false);
     await loadStats();
     await Promise.all([loadSources(), loadEvents(), loadDeliveries()]);
+    if (selectedHistoryEvent()) await loadEventHistory(selectedHistoryEvent());
     setStatus("Connected", true);
     log("dashboard refreshed");
   } catch (error) {
@@ -463,6 +471,7 @@ function clearSettings() {
   localStorage.removeItem("signalbox.apiKey");
   state.baseUrl = window.location.origin;
   state.apiKey = "";
+  closeEventHistory();
   $("baseUrl").value = state.baseUrl;
   $("apiKey").value = "";
   setStatus("Not connected", false);
@@ -477,6 +486,8 @@ function init() {
   $("clearSettings").addEventListener("click", clearSettings);
   $("refreshSources").addEventListener("click", () => loadSources().catch((e) => log(e.message, "error")));
   $("refreshEvents").addEventListener("click", () => loadEvents().catch((e) => log(e.message, "error")));
+  $("refreshEventHistory").addEventListener("click", () => loadEventHistory(selectedHistoryEvent()));
+  $("closeEventHistory").addEventListener("click", closeEventHistory);
   $("refreshDeliveries").addEventListener("click", () => loadDeliveries().catch((e) => log(e.message, "error")));
   $("createSourceForm").addEventListener("submit", (e) => createSource(e).catch((err) => log(err.message, "error")));
   $("previewTemplate").addEventListener("click", () => previewTemplate().catch((err) => log(err.message, "error")));
