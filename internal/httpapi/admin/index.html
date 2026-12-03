@@ -202,6 +202,27 @@
       <section class="panel wide">
         <div class="panel-head">
           <div>
+            <h2>Dead Letter Queue</h2>
+            <p>Exhausted deliveries, including already redriven records. Redrive creates a new delivery without changing the original.</p>
+            <p id="dlqMeta" role="status">Select Refresh to load dead letters.</p>
+          </div>
+          <button id="refreshDLQ" class="secondary">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Status</th><th>Original delivery</th><th>Channel</th><th>Attempts</th><th>Last update</th><th>New delivery</th><th>Actions</th></tr></thead>
+            <tbody id="dlqTable"></tbody>
+          </table>
+        </div>
+        <div class="action-row">
+          <button id="dlqPrev" class="secondary" disabled>Previous</button>
+          <button id="dlqNext" class="secondary" disabled>Next</button>
+        </div>
+      </section>
+
+      <section class="panel wide">
+        <div class="panel-head">
+          <div>
             <h2>Admin audit log</h2>
             <p>Inspect mutating admin actions for incident response and compliance.</p>
           </div>
@@ -242,6 +263,7 @@
   </template>
 
   <script src="/admin/history.js"></script>
+  <script src="/admin/dlq.js"></script>
   <script src="/admin/app.js"></script>
   <script src="/admin/audit.js"></script>
   <script src="/admin/source_health.js"></script>

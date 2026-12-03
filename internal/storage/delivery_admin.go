@@ -90,7 +90,7 @@ func (r *Repository) RetryDeliveryJob(ctx context.Context, id string) (domain.De
 		    locked_by = NULL,
 		    last_error = NULL,
 		    updated_at = NOW()
-		WHERE public_id = $1 AND status IN ('failed', 'pending')
+		WHERE public_id = $1 AND status IN ('failed', 'pending') AND attempts < max_attempts
 		RETURNING id, public_id, event_id, channel, destination, payload, status, attempts, max_attempts, next_attempt_at, locked_until, locked_by, last_error, created_at, updated_at, sent_at
 	`, id)
 	job, err := scanDeliveryJob(row)

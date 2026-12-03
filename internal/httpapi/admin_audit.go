@@ -85,6 +85,8 @@ func auditAction(r *http.Request) string {
 			return resource + ":replay"
 		case "retry":
 			return resource + ":retry"
+		case "redrive":
+			return resource + ":redrive"
 		}
 	}
 

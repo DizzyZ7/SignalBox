@@ -61,6 +61,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/events/{id}/delivery-history", s.admin(http.HandlerFunc(s.getHTTPDeliveryHistory)))
 	mux.Handle("POST /v1/events/{id}/replay", s.admin(http.HandlerFunc(s.replayEvent)))
 	mux.Handle("GET /v1/deliveries", s.admin(http.HandlerFunc(s.listDeliveries)))
+	mux.Handle("GET /v1/deliveries/dead-letter", s.admin(http.HandlerFunc(s.listDeadLetters)))
+	mux.Handle("POST /v1/deliveries/{id}/redrive", s.admin(http.HandlerFunc(s.redriveDeadLetter)))
 	mux.Handle("GET /v1/deliveries/{id}", s.admin(http.HandlerFunc(s.getDelivery)))
 	mux.Handle("POST /v1/deliveries/{id}/retry", s.admin(http.HandlerFunc(s.retryDelivery)))
 	mux.Handle("GET /v1/audit", s.admin(http.HandlerFunc(s.listAdminAuditEvents)))
