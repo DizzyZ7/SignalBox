@@ -39,6 +39,8 @@ CREATE INDEX IF NOT EXISTS idx_delivery_jobs_locked_until ON delivery_jobs(locke
 
 func init() {
 	migrations = append(migrations, migration{version: "003_delivery_jobs", sql: migration003DeliveryJobsSQL})
+	// History depends on delivery_jobs; register it immediately after its prerequisite.
+	migrations = append(migrations, migration{version: "006_delivery_history", sql: migration006DeliveryHistorySQL + adminAuditSchemaSQL})
 }
 
 func (r *Repository) EnqueueDeliveryJob(ctx context.Context, eventID int64, channel, destination string, payload json.RawMessage, maxAttempts int) error {

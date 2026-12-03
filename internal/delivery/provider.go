@@ -33,6 +33,7 @@ type ProviderResult struct {
 	Sent       bool
 	Retryable  bool
 	RetryAfter int64
+	HTTPStatus int
 	Error      string
 }
 

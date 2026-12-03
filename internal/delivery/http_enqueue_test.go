@@ -65,6 +65,10 @@ func (s *enqueueCaptureStore) ClaimDeliveryJobs(context.Context, string, int, ti
 	return nil, nil
 }
 
+func (s *enqueueCaptureStore) CompleteHTTPDeliveryJob(context.Context, int64, bool, string, time.Duration, int) error {
+	return nil
+}
+
 func (s *enqueueCaptureStore) MarkDeliveryJobSent(context.Context, int64) error {
 	return nil
 }

@@ -3,6 +3,9 @@ package delivery
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -53,5 +56,38 @@ func TestHTTPForwardProviderRejectsUnsafeDestination(t *testing.T) {
 	}
 	if !strings.Contains(result.Error, "unsafe http forward destination") {
 		t.Fatalf("error = %q", result.Error)
+	}
+}
+
+func TestHTTPForwardProviderPreservesObservedStatus(t *testing.T) {
+	// Real TCP HTTP traffic to a local test proxy, with the existing destination
+	// policy intact. The reserved documentation IP is never contacted.
+	calls := 0
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer receiver.Close()
+	proxy, err := url.Parse(receiver.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &http.Transport{Proxy: http.ProxyURL(proxy)}
+	defer transport.CloseIdleConnections()
+	provider := &HTTPForwardProvider{client: &http.Client{Transport: transport}}
+	job := domain.DeliveryJob{Destination: "http://192.0.2.123/demo", Payload: []byte("{}")}
+	first := provider.Deliver(context.Background(), job, domain.Event{})
+	if first.Sent || first.HTTPStatus != 503 || first.RetryAfter != 5 {
+		t.Fatalf("unexpected first result: %+v", first)
+	}
+	job.Attempts++
+	second := provider.Deliver(context.Background(), job, domain.Event{})
+	if !second.Sent || second.HTTPStatus != 200 {
+		t.Fatalf("unexpected second result: %+v", second)
 	}
 }

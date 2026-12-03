@@ -58,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/templates/telegram/preview", s.admin(http.HandlerFunc(s.previewTelegramTemplate)))
 	mux.Handle("GET /v1/events", s.admin(http.HandlerFunc(s.listEventsCursor)))
 	mux.Handle("GET /v1/events/{id}", s.admin(http.HandlerFunc(s.getEvent)))
+	mux.Handle("GET /v1/events/{id}/delivery-history", s.admin(http.HandlerFunc(s.getHTTPDeliveryHistory)))
 	mux.Handle("POST /v1/events/{id}/replay", s.admin(http.HandlerFunc(s.replayEvent)))
 	mux.Handle("GET /v1/deliveries", s.admin(http.HandlerFunc(s.listDeliveries)))
 	mux.Handle("GET /v1/deliveries/{id}", s.admin(http.HandlerFunc(s.getDelivery)))

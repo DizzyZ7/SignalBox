@@ -24,6 +24,7 @@ type DeliveryStore interface {
 	EnqueueDeliveryJob(ctx context.Context, eventID int64, channel, destination string, payload json.RawMessage, maxAttempts int) error
 	ClaimDeliveryJobs(ctx context.Context, workerID string, limit int, lockFor time.Duration) ([]domain.DeliveryJob, error)
 	MarkDeliveryJobSent(ctx context.Context, jobID int64) error
+	CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, sent bool, errText string, retryAfter time.Duration, httpStatus int) error
 	MarkDeliveryJobFailed(ctx context.Context, jobID int64, errText string, retryAfter time.Duration) error
 	RecordDeliveryAttempt(ctx context.Context, eventID int64, channel, status string, errText *string)
 	GetEventByInternalID(ctx context.Context, eventID int64) (domain.Event, error)
@@ -236,24 +237,24 @@ func (n *TelegramNotifier) deliverHTTP(ctx context.Context, job domain.DeliveryJ
 	event, err := n.store.GetEventByInternalID(eventCtx, job.EventID)
 	eventCancel()
 	if err != nil {
-		n.failJob(job, "load event for forwarding failed: "+err.Error(), backoff(job.Attempts))
+		n.completeHTTPJob(job, ProviderFailed("load event for forwarding failed: "+err.Error(), true, int64(backoff(job.Attempts).Seconds())))
 		return
 	}
 
 	provider := &HTTPForwardProvider{client: n.client}
-	result := provider.Deliver(ctx, job, event)
-	if result.Sent {
-		if n.markSent(job) {
-			n.store.RecordDeliveryAttempt(context.Background(), job.EventID, job.Channel, "sent", nil)
-		}
-		return
-	}
+	n.completeHTTPJob(job, provider.Deliver(ctx, job, event))
+}
 
+func (n *TelegramNotifier) completeHTTPJob(job domain.DeliveryJob, result ProviderResult) {
 	errText := strings.TrimSpace(result.Error)
-	if errText == "" {
+	if !result.Sent && errText == "" {
 		errText = "http forward delivery failed"
 	}
-	n.failJob(job, errText, time.Duration(result.RetryAfter)*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := n.store.CompleteHTTPDeliveryJob(ctx, job.ID, result.Sent, errText, time.Duration(result.RetryAfter)*time.Second, result.HTTPStatus); err != nil {
+		n.log.Error("complete HTTP delivery job failed", slog.Int64("job_id", job.ID), slog.String("error", err.Error()))
+	}
 }
 
 func (n *TelegramNotifier) markSent(job domain.DeliveryJob) bool {
