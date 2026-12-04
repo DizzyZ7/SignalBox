@@ -114,13 +114,13 @@ func TestDeliveryAnalyticsPostgres(t *testing.T) {
 	type result struct {
 		Jobs struct {
 			Total, Sent, Failed, Pending int
-			P50 *float64 `json:"p50_seconds"`
-			P95 *float64 `json:"p95_seconds"`
+			P50                          *float64 `json:"p50_seconds"`
+			P95                          *float64 `json:"p95_seconds"`
 		}
 		Activity map[string]int
-		Codes []struct{ Code, Count int } `json:"http_codes"`
-		Sources []json.RawMessage
-		Trend []json.RawMessage
+		Codes    []struct{ Code, Count int } `json:"http_codes"`
+		Sources  []json.RawMessage
+		Trend    []json.RawMessage
 	}
 	read := func(channel, sourceID string) result {
 		t.Helper()
@@ -141,7 +141,7 @@ func TestDeliveryAnalyticsPostgres(t *testing.T) {
 	if got.Jobs.Total != 4 || got.Jobs.Sent != 2 || got.Jobs.Failed != 1 || got.Jobs.Pending != 1 || got.Jobs.P50 == nil || *got.Jobs.P50 != 20 || got.Jobs.P95 == nil || *got.Jobs.P95 != 29 {
 		t.Fatalf("cohort: %+v", got.Jobs)
 	}
-	for key, want := range map[string]int{"recorded_results":4,"known_retries":1,"unnumbered_results":1,"http_no_response":1,"http_legacy_unknown":1,"circuit_deferred":1,"lease_recovered":1} {
+	for key, want := range map[string]int{"recorded_results": 4, "known_retries": 1, "unnumbered_results": 1, "http_no_response": 1, "http_legacy_unknown": 1, "circuit_deferred": 1, "lease_recovered": 1} {
 		if got.Activity[key] != want {
 			t.Errorf("%s=%d, want %d", key, got.Activity[key], want)
 		}
