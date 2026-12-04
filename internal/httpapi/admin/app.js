@@ -414,7 +414,7 @@ async function loadDeliveries() {
       <td>${escapeHTML(item.channel)}</td>
       <td>${escapeHTML(item.attempts ?? 0)} / ${escapeHTML(item.max_attempts ?? "—")}</td>
       <td>${item.last_error ? (item.channel === "http" ? "HTTP delivery error (see event history)" : escapeHTML(item.last_error).slice(0, 160)) : "—"}</td>
-      <td>${item.status === "failed" || item.status === "pending" ? `<button class="secondary" data-retry="${escapeHTML(item.id)}">Retry</button>` : "—"}</td>
+      <td>${(item.status === "failed" || item.status === "pending") && item.attempts >= item.max_attempts ? "Use Dead Letter Queue" : item.status === "failed" || item.status === "pending" ? `<button class="secondary" data-retry="${escapeHTML(item.id)}">Retry</button>` : "—"}</td>
     </tr>
   `).join("");
 
@@ -458,6 +458,7 @@ async function refreshAll() {
 }
 
 function saveSettings() {
+  clearDeadLetters();
   clearDeliveryAnalytics();
   state.baseUrl = $("baseUrl").value.trim() || window.location.origin;
   state.apiKey = $("apiKey").value.trim();
@@ -468,6 +469,7 @@ function saveSettings() {
 }
 
 function clearSettings() {
+  clearDeadLetters();
   clearDeliveryAnalytics();
   localStorage.removeItem("signalbox.baseUrl");
   localStorage.removeItem("signalbox.apiKey");
@@ -491,6 +493,10 @@ function init() {
   $("refreshEventHistory").addEventListener("click", () => loadEventHistory(selectedHistoryEvent()));
   $("closeEventHistory").addEventListener("click", closeEventHistory);
   $("refreshDeliveries").addEventListener("click", () => loadDeliveries().catch((e) => log(e.message, "error")));
+  $("refreshDLQ").addEventListener("click", () => loadDeadLetters());
+  $("dlqPrev").addEventListener("click", () => loadDeadLetters(Math.max(0, dlqOffset - dlqLimit)));
+  $("dlqNext").addEventListener("click", () => loadDeadLetters(dlqOffset + dlqLimit));
+  clearDeadLetters();
   $("refreshAnalytics").addEventListener("click", loadDeliveryAnalytics);
   $("analyticsPeriod").addEventListener("change", loadDeliveryAnalytics);
   $("analyticsChannel").addEventListener("change", loadDeliveryAnalytics);

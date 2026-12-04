@@ -41,6 +41,7 @@ func init() {
 	migrations = append(migrations, migration{version: "003_delivery_jobs", sql: migration003DeliveryJobsSQL})
 	// History depends on delivery_jobs; register it immediately after its prerequisite.
 	migrations = append(migrations, migration{version: "006_delivery_history", sql: migration006DeliveryHistorySQL + adminAuditSchemaSQL})
+	migrations = append(migrations, migration{version: "007_dead_letter_redrive", sql: migration007DeadLetterSQL})
 }
 
 func (r *Repository) EnqueueDeliveryJob(ctx context.Context, eventID int64, channel, destination string, payload json.RawMessage, maxAttempts int) error {

@@ -332,7 +332,7 @@ POST /v1/deliveries/<DELIVERY_ID>/retry
 X-API-Key: <ADMIN_API_KEY>
 ```
 
-This returns a `failed` or already `pending` job back to `pending`, clears lock/error fields, and schedules it for immediate retry.
+This returns a `failed` or already `pending` job with remaining attempts back to `pending`, clears lock/error fields, and schedules it for immediate retry. Exhausted jobs are no longer eligible for this operation; use Redrive instead.
 
 ## Stats
 
@@ -382,3 +382,17 @@ Response:
 - Restrict `/admin` and `/metrics` when exposed publicly.
 - Use external PostgreSQL backups.
 - Set `AUTO_MIGRATE=false` when migrations are managed by deployment tooling.
+
+## Dead Letter Queue
+
+Requires the existing admin X-API-Key. Apply migration 007 before starting the new binary.
+
+`GET /v1/deliveries/dead-letter?limit=25&offset=0` lists exhausted HTTP and Telegram deliveries, including legacy pending jobs with no remaining attempts. Results have a stable descending last-update/internal-ID order, limit 1–100 (default 25), and a has_more flag. Already redriven originals remain visible with the child delivery ID and current status. The response does not contain payloads, destinations, error strings, headers or credentials.
+
+`POST /v1/deliveries/{id}/redrive` creates a new queued delivery using the original event, channel, destination, payload and max_attempts; its attempt counter starts at zero. The exhausted original and its history are unchanged. HTTP 202 means a child was created; HTTP 200 returns the existing child on repeat requests (even if the source was disabled after the first request). HTTP 404 indicates an unknown delivery, HTTP 409 means the original is not exhausted or the source is disabled. Only one child is created per original; if that child is exhausted, it can itself be redriven. Example response:
+
+```json
+{"original_id":"original-uuid","delivery_id":"child-uuid","event_id":"event-uuid","created":true}
+```
+
+The new delivery gets its own X-SignalBox-Delivery-ID and appears separately in the event's HTTP history. This is an explicit resend, not exactly-once delivery: the receiver may have already handled the original. The worker uses the source's current HMAC key; check the original destination and payload before confirming. Redrive actions appear in the admin audit log as deliveries:redrive.
