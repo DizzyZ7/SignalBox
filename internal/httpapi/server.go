@@ -21,7 +21,7 @@ import (
 )
 
 type Notifier interface {
-	Notify(event domain.Event, source domain.Source)
+	PlanDeliveries(event domain.Event, source domain.Source) ([]domain.PlannedDelivery, error)
 }
 
 type Server struct {
@@ -283,6 +283,13 @@ func (s *Server) rotateSourceToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) deliveryPlanner() domain.DeliveryPlanner {
+	if s.notifier == nil {
+		return nil
+	}
+	return s.notifier.PlanDeliveries
+}
+
 func (s *Server) receiveWebhook(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSpace(r.PathValue("token"))
 	if token == "" {
@@ -325,15 +332,11 @@ func (s *Server) receiveWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	event, isNew, err := s.repo.InsertEvent(r.Context(), source, payload, canonical, clientIP(r), r.UserAgent())
+	event, _, _, err := s.repo.InsertEventWithDeliveries(r.Context(), source, payload, canonical, clientIP(r), r.UserAgent(), s.deliveryPlanner())
 	if err != nil {
-		s.log.Error("insert event failed", slog.String("error", err.Error()))
+		s.log.Error("insert event and delivery jobs failed", slog.String("source_id", source.PublicID))
 		writeError(w, http.StatusInternalServerError, "internal error", requestID(r))
 		return
-	}
-
-	if isNew && s.notifier != nil {
-		s.notifier.Notify(event, source)
 	}
 
 	writeJSON(w, http.StatusAccepted, event)

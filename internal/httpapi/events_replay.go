@@ -5,13 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/DizzyZ7/SignalBox/internal/domain"
 	"github.com/DizzyZ7/SignalBox/internal/storage"
 )
-
-type sourceNotifier interface {
-	CanNotify(source domain.Source) bool
-}
 
 func (s *Server) replayEvent(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -40,10 +35,19 @@ func (s *Server) replayEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "event source is inactive", requestID(r))
 		return
 	}
-	if checker, ok := s.notifier.(sourceNotifier); ok && !checker.CanNotify(*event.Source) {
+	plan, err := s.notifier.PlanDeliveries(event, *event.Source)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "delivery planning failed", requestID(r))
+		return
+	}
+	if len(plan) == 0 {
 		writeError(w, http.StatusServiceUnavailable, "notifier is not ready for this source", requestID(r))
 		return
 	}
-	s.notifier.Notify(event, *event.Source)
+	if err := s.repo.EnqueuePlannedDeliveries(r.Context(), event.ID, plan); err != nil {
+		s.log.Error("replay delivery enqueue failed", "event_id", event.PublicID)
+		writeError(w, http.StatusInternalServerError, "internal error", requestID(r))
+		return
+	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "event": event})
 }
