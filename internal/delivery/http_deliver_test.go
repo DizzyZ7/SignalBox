@@ -91,3 +91,7 @@ func (s *httpDeliverCaptureStore) RecordDeliveryAttempt(_ context.Context, _ int
 func (s *httpDeliverCaptureStore) GetEventByInternalID(context.Context, int64) (domain.Event, error) {
 	return s.event, nil
 }
+
+func (s *httpDeliverCaptureStore) DeferHTTPDeliveryJob(context.Context, int64, string, time.Duration) error {
+	return nil
+}

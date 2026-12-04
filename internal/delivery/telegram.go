@@ -22,6 +22,7 @@ import (
 )
 
 type DeliveryStore interface {
+	DeferHTTPDeliveryJob(ctx context.Context, jobID int64, claimToken string, delay time.Duration) error
 	EnqueueDeliveryJob(ctx context.Context, eventID int64, channel, destination string, payload json.RawMessage, maxAttempts int) error
 	ClaimDeliveryJobs(ctx context.Context, workerID string, limit int, lockFor time.Duration) ([]domain.DeliveryJob, error)
 	MarkDeliveryJobSent(ctx context.Context, jobID int64, claimToken string) error
@@ -38,6 +39,8 @@ type TelegramNotifier struct {
 	store         DeliveryStore
 	log           *slog.Logger
 	maxAttempts   int
+	breaker       *circuitBreaker
+	httpProvider  Provider
 }
 
 func NewTelegramNotifier(botToken, defaultChatID string, store DeliveryStore, log *slog.Logger, maxAttempts int) *TelegramNotifier {
@@ -51,6 +54,8 @@ func NewTelegramNotifier(botToken, defaultChatID string, store DeliveryStore, lo
 		store:         store,
 		log:           log,
 		maxAttempts:   maxAttempts,
+		breaker:       newCircuitBreaker(),
+		httpProvider:  NewHTTPForwardProvider(),
 	}
 }
 
@@ -258,8 +263,29 @@ func (n *TelegramNotifier) deliverHTTP(ctx context.Context, job domain.DeliveryJ
 		return
 	}
 
-	provider := NewHTTPForwardProvider()
-	n.completeHTTPJob(job, provider.Deliver(ctx, job, event))
+	provider := n.httpProvider
+	if provider == nil {
+		provider = NewHTTPForwardProvider()
+	}
+	key, track := forwardCircuitKey(event.SourceID, job.Destination)
+	var permit circuitPermit
+	if n.breaker != nil && track {
+		var delay time.Duration
+		permit, delay = n.breaker.allow(key)
+		if delay > 0 {
+			deferCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if err := n.store.DeferHTTPDeliveryJob(deferCtx, job.ID, ptrValue(job.LockedBy, ""), delay); err != nil {
+				n.log.Error("defer HTTP delivery job failed", slog.Int64("job_id", job.ID), slog.String("error", err.Error()))
+			}
+			return
+		}
+	}
+	result := provider.Deliver(ctx, job, event)
+	if n.breaker != nil {
+		n.breaker.observe(permit, result, ctx.Err() != nil)
+	}
+	n.completeHTTPJob(job, result)
 }
 
 func (n *TelegramNotifier) completeHTTPJob(job domain.DeliveryJob, result ProviderResult) {
