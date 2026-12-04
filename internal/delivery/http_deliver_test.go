@@ -64,7 +64,7 @@ func (s *httpDeliverCaptureStore) ClaimDeliveryJobs(context.Context, string, int
 	return nil, nil
 }
 
-func (s *httpDeliverCaptureStore) CompleteHTTPDeliveryJob(_ context.Context, _ int64, sent bool, errText string, retryAfter time.Duration, _ int) error {
+func (s *httpDeliverCaptureStore) CompleteHTTPDeliveryJob(_ context.Context, _ int64, _ string, sent bool, errText string, retryAfter time.Duration, _ int) error {
 	s.sent = sent
 	s.failed = !sent
 	s.failText = errText
@@ -72,12 +72,12 @@ func (s *httpDeliverCaptureStore) CompleteHTTPDeliveryJob(_ context.Context, _ i
 	return nil
 }
 
-func (s *httpDeliverCaptureStore) MarkDeliveryJobSent(context.Context, int64) error {
+func (s *httpDeliverCaptureStore) MarkDeliveryJobSent(context.Context, int64, string) error {
 	s.sent = true
 	return nil
 }
 
-func (s *httpDeliverCaptureStore) MarkDeliveryJobFailed(_ context.Context, _ int64, errText string, retryAfter time.Duration) error {
+func (s *httpDeliverCaptureStore) MarkDeliveryJobFailed(_ context.Context, _ int64, _ string, errText string, retryAfter time.Duration) error {
 	s.failed = true
 	s.failText = errText
 	s.retryDelay = retryAfter

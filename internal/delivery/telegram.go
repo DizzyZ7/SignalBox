@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,9 +24,9 @@ import (
 type DeliveryStore interface {
 	EnqueueDeliveryJob(ctx context.Context, eventID int64, channel, destination string, payload json.RawMessage, maxAttempts int) error
 	ClaimDeliveryJobs(ctx context.Context, workerID string, limit int, lockFor time.Duration) ([]domain.DeliveryJob, error)
-	MarkDeliveryJobSent(ctx context.Context, jobID int64) error
-	CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, sent bool, errText string, retryAfter time.Duration, httpStatus int) error
-	MarkDeliveryJobFailed(ctx context.Context, jobID int64, errText string, retryAfter time.Duration) error
+	MarkDeliveryJobSent(ctx context.Context, jobID int64, claimToken string) error
+	CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, claimToken string, sent bool, errText string, retryAfter time.Duration, httpStatus int) error
+	MarkDeliveryJobFailed(ctx context.Context, jobID int64, claimToken string, errText string, retryAfter time.Duration) error
 	RecordDeliveryAttempt(ctx context.Context, eventID int64, channel, status string, errText *string)
 	GetEventByInternalID(ctx context.Context, eventID int64) (domain.Event, error)
 }
@@ -174,16 +175,32 @@ func (n *TelegramNotifier) Start(ctx context.Context, interval time.Duration, ba
 	}()
 }
 
+// Claim one job at a time: a sequential worker must not let later jobs in
+// a batch lose their leases before their network requests even start.
 func (n *TelegramNotifier) processBatch(ctx context.Context, workerID string, batchSize int, lockFor time.Duration) {
-	claimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	jobs, err := n.store.ClaimDeliveryJobs(claimCtx, workerID, batchSize, lockFor)
-	cancel()
-	if err != nil {
-		n.log.Error("claim delivery jobs failed", slog.String("error", err.Error()))
-		return
+	// HTTP delivery can spend 3s loading the event, 3s resolving DNS, 10s
+	// making the request and 3s persisting the result. Keep a safety margin.
+	if lockFor < 30*time.Second {
+		lockFor = 30 * time.Second
 	}
-	for _, job := range jobs {
-		n.deliver(ctx, job)
+	for i := 0; i < batchSize && ctx.Err() == nil; i++ {
+		var nonce [16]byte
+		if _, err := rand.Read(nonce[:]); err != nil {
+			n.log.Error("generate delivery claim token failed", "error", err.Error())
+			return
+		}
+		claimToken := fmt.Sprintf("%s-%x", workerID, nonce)
+		claimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		jobs, err := n.store.ClaimDeliveryJobs(claimCtx, claimToken, 1, lockFor)
+		cancel()
+		if err != nil {
+			n.log.Error("claim delivery job failed", "error", err.Error())
+			return
+		}
+		if len(jobs) == 0 {
+			return
+		}
+		n.deliver(ctx, jobs[0])
 	}
 }
 
@@ -241,7 +258,7 @@ func (n *TelegramNotifier) deliverHTTP(ctx context.Context, job domain.DeliveryJ
 		return
 	}
 
-	provider := &HTTPForwardProvider{client: n.client}
+	provider := NewHTTPForwardProvider()
 	n.completeHTTPJob(job, provider.Deliver(ctx, job, event))
 }
 
@@ -252,7 +269,7 @@ func (n *TelegramNotifier) completeHTTPJob(job domain.DeliveryJob, result Provid
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := n.store.CompleteHTTPDeliveryJob(ctx, job.ID, result.Sent, errText, time.Duration(result.RetryAfter)*time.Second, result.HTTPStatus); err != nil {
+	if err := n.store.CompleteHTTPDeliveryJob(ctx, job.ID, ptrValue(job.LockedBy, ""), result.Sent, errText, time.Duration(result.RetryAfter)*time.Second, result.HTTPStatus); err != nil {
 		n.log.Error("complete HTTP delivery job failed", slog.Int64("job_id", job.ID), slog.String("error", err.Error()))
 	}
 }
@@ -260,7 +277,7 @@ func (n *TelegramNotifier) completeHTTPJob(job domain.DeliveryJob, result Provid
 func (n *TelegramNotifier) markSent(job domain.DeliveryJob) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := n.store.MarkDeliveryJobSent(ctx, job.ID); err != nil {
+	if err := n.store.MarkDeliveryJobSent(ctx, job.ID, ptrValue(job.LockedBy, "")); err != nil {
 		n.log.Error("mark delivery job sent failed", slog.Int64("job_id", job.ID), slog.String("error", err.Error()))
 		return false
 	}
@@ -270,7 +287,7 @@ func (n *TelegramNotifier) markSent(job domain.DeliveryJob) bool {
 func (n *TelegramNotifier) failJob(job domain.DeliveryJob, errText string, retryDelay time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := n.store.MarkDeliveryJobFailed(ctx, job.ID, errText, retryDelay); err != nil {
+	if err := n.store.MarkDeliveryJobFailed(ctx, job.ID, ptrValue(job.LockedBy, ""), errText, retryDelay); err != nil {
 		n.log.Error("mark delivery job failed", slog.Int64("job_id", job.ID), slog.String("error", err.Error()))
 		return
 	}

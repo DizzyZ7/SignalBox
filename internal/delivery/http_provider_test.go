@@ -3,9 +3,9 @@ package delivery
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -60,29 +60,28 @@ func TestHTTPForwardProviderRejectsUnsafeDestination(t *testing.T) {
 }
 
 func TestHTTPForwardProviderPreservesObservedStatus(t *testing.T) {
-	// Real TCP HTTP traffic to a local test proxy, with the existing destination
-	// policy intact. The reserved documentation IP is never contacted.
+	// Real TCP HTTP traffic to a local receiver via a test-only dial adapter.
+	// The production DNS-pinning transport is tested in internal/security.
 	calls := 0
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if calls == 1 {
 			w.Header().Set("Retry-After", "5")
 			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("private-receiver-marker"))
 			return
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer receiver.Close()
-	proxy, err := url.Parse(receiver.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	transport := &http.Transport{Proxy: http.ProxyURL(proxy)}
+	transport := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, receiver.Listener.Addr().String())
+	}}
 	defer transport.CloseIdleConnections()
 	provider := &HTTPForwardProvider{client: &http.Client{Transport: transport}}
-	job := domain.DeliveryJob{Destination: "http://192.0.2.123/demo", Payload: []byte("{}")}
+	job := domain.DeliveryJob{Destination: "http://hooks.example/demo", Payload: []byte("{}")}
 	first := provider.Deliver(context.Background(), job, domain.Event{})
-	if first.Sent || first.HTTPStatus != 503 || first.RetryAfter != 5 {
+	if first.Sent || first.HTTPStatus != 503 || first.RetryAfter != 5 || first.Error != "http forward status 503" {
 		t.Fatalf("unexpected first result: %+v", first)
 	}
 	job.Attempts++

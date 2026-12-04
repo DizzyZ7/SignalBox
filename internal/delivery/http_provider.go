@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +22,7 @@ type HTTPForwardProvider struct {
 }
 
 func NewHTTPForwardProvider() *HTTPForwardProvider {
-	return &HTTPForwardProvider{client: &http.Client{Timeout: 10 * time.Second}}
+	return &HTTPForwardProvider{client: security.NewForwardHTTPClient()}
 }
 
 func (p *HTTPForwardProvider) Channel() string {
@@ -49,22 +48,11 @@ func (p *HTTPForwardProvider) BuildJobPayload(_ context.Context, event domain.Ev
 func (p *HTTPForwardProvider) Deliver(ctx context.Context, job domain.DeliveryJob, event domain.Event) ProviderResult {
 	client := p.client
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		client = security.NewForwardHTTPClient()
 	}
 
 	destination := strings.TrimSpace(job.Destination)
 	if err := security.ValidateForwardURL(destination, false); err != nil {
-		return ProviderFailed("unsafe http forward destination: "+err.Error(), false, 0)
-	}
-
-	parsed, err := url.Parse(destination)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return ProviderFailed("invalid http forward destination", false, 0)
-	}
-
-	resolveCtx, resolveCancel := context.WithTimeout(ctx, 3*time.Second)
-	defer resolveCancel()
-	if err := security.ValidateResolvedForwardHost(resolveCtx, parsed.Hostname(), false); err != nil {
 		return ProviderFailed("unsafe http forward destination: "+err.Error(), false, 0)
 	}
 
@@ -74,7 +62,7 @@ func (p *HTTPForwardProvider) Deliver(ctx context.Context, job domain.DeliveryJo
 
 	req, err := http.NewRequestWithContext(deliveryCtx, http.MethodPost, destination, bytes.NewReader(job.Payload))
 	if err != nil {
-		return ProviderFailed(err.Error(), true, int64(backoff(job.Attempts).Seconds()))
+		return ProviderFailed("invalid http forward request", false, 0)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "SignalBox/1.0")
@@ -94,13 +82,17 @@ func (p *HTTPForwardProvider) Deliver(ctx context.Context, job domain.DeliveryJo
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return ProviderFailed(err.Error(), true, int64(backoff(job.Attempts).Seconds()))
+		if errors.Is(err, security.ErrPrivateForwardURL) {
+			return ProviderFailed("unsafe http forward destination: "+security.ErrPrivateForwardURL.Error(), false, 0)
+		}
+		// Transport errors can include the full destination (including secret
+		// query parameters). Persist only a bounded, non-sensitive message.
+		return ProviderFailed("http forward request failed", true, int64(backoff(job.Attempts).Seconds()))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		errText := strings.TrimSpace(fmt.Sprintf("http forward status %d %s", resp.StatusCode, string(body)))
+		errText := fmt.Sprintf("http forward status %d", resp.StatusCode)
 		result := ProviderFailed(errText, true, int64(retryAfter(resp, backoff(job.Attempts)).Seconds()))
 		result.HTTPStatus = resp.StatusCode
 		return result

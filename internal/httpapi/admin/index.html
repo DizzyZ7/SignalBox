@@ -45,6 +45,38 @@
     </section>
 
     <main class="grid">
+      <section class="panel wide" id="deliveryAnalyticsPanel">
+        <div class="panel-head">
+          <div>
+            <h2>Delivery analytics</h2>
+            <p>Queue outcomes and observed attempt activity. All time buckets use UTC.</p>
+          </div>
+          <button id="refreshAnalytics" class="secondary">Refresh</button>
+        </div>
+        <div class="filters delivery-filters">
+          <label>Period<select id="analyticsPeriod"><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option></select></label>
+          <label>Channel<select id="analyticsChannel"><option value="">All</option><option value="http">HTTP</option><option value="telegram">Telegram</option></select></label>
+          <label>Source public ID<input id="analyticsSource" maxlength="120" placeholder="All sources"></label>
+        </div>
+        <p id="analyticsMessage" role="status">Select Refresh to load analytics.</p>
+        <section id="analyticsResults" hidden>
+          <div class="stats-grid">
+            <article class="stat-card"><span>Created jobs</span><strong id="analyticsTotal">—</strong></article>
+            <article class="stat-card"><span>Terminal success rate</span><strong id="analyticsRate">—</strong></article>
+            <article class="stat-card"><span>Sent / failed</span><strong id="analyticsTerminal">—</strong></article>
+            <article class="stat-card"><span>Pending / processing</span><strong id="analyticsPending">—</strong></article>
+            <article class="stat-card"><span>Median time to sent</span><strong id="analyticsP50">—</strong></article>
+            <article class="stat-card"><span>P95 time to sent</span><strong id="analyticsP95">—</strong></article>
+          </div>
+          <p id="analyticsAttempts"></p>
+          <h3>Job creation trend (current outcomes)</h3>
+          <div class="table-wrap"><table><thead><tr><th>UTC bucket</th><th>Created</th><th>Sent</th><th>Failed</th><th>Outstanding</th><th>Terminal success</th></tr></thead><tbody id="analyticsTrend"></tbody></table></div>
+          <h3>Observed HTTP responses</h3>
+          <div class="table-wrap"><table><thead><tr><th>HTTP code</th><th>Count</th></tr></thead><tbody id="analyticsCodes"></tbody></table></div>
+          <h3>Top sources by created jobs (up to 20)</h3>
+          <div class="table-wrap"><table><thead><tr><th>Source</th><th>Created</th><th>Sent</th><th>Failed</th><th>Outstanding</th><th>Terminal success</th></tr></thead><tbody id="analyticsSources"></tbody></table></div>
+        </section>
+      </section>
       <section class="panel">
         <div class="panel-head">
           <div>
@@ -263,6 +295,7 @@
   </template>
 
   <script src="/admin/history.js"></script>
+  <script src="/admin/analytics.js"></script>
   <script src="/admin/dlq.js"></script>
   <script src="/admin/app.js"></script>
   <script src="/admin/audit.js"></script>

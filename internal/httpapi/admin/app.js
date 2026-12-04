@@ -459,6 +459,7 @@ async function refreshAll() {
 
 function saveSettings() {
   clearDeadLetters();
+  clearDeliveryAnalytics();
   state.baseUrl = $("baseUrl").value.trim() || window.location.origin;
   state.apiKey = $("apiKey").value.trim();
   localStorage.setItem("signalbox.baseUrl", state.baseUrl);
@@ -469,6 +470,7 @@ function saveSettings() {
 
 function clearSettings() {
   clearDeadLetters();
+  clearDeliveryAnalytics();
   localStorage.removeItem("signalbox.baseUrl");
   localStorage.removeItem("signalbox.apiKey");
   state.baseUrl = window.location.origin;
@@ -495,6 +497,11 @@ function init() {
   $("dlqPrev").addEventListener("click", () => loadDeadLetters(Math.max(0, dlqOffset - dlqLimit)));
   $("dlqNext").addEventListener("click", () => loadDeadLetters(dlqOffset + dlqLimit));
   clearDeadLetters();
+  $("refreshAnalytics").addEventListener("click", loadDeliveryAnalytics);
+  $("analyticsPeriod").addEventListener("change", loadDeliveryAnalytics);
+  $("analyticsChannel").addEventListener("change", loadDeliveryAnalytics);
+  $("analyticsSource").addEventListener("input", clearDeliveryAnalytics);
+  $("analyticsSource").addEventListener("keydown", (e) => { if (e.key === "Enter") loadDeliveryAnalytics(); });
   $("createSourceForm").addEventListener("submit", (e) => createSource(e).catch((err) => log(err.message, "error")));
   $("previewTemplate").addEventListener("click", () => previewTemplate().catch((err) => log(err.message, "error")));
   $("cancelEditSource").addEventListener("click", closeSourceEditor);
