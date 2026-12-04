@@ -164,7 +164,7 @@ type breakerStore struct {
 func (s *breakerStore) GetEventByInternalID(context.Context, int64) (domain.Event, error) {
 	return domain.Event{SourceID: s.sourceID}, nil
 }
-func (s *breakerStore) CompleteHTTPDeliveryJob(context.Context, int64, bool, string, time.Duration, int) error {
+func (s *breakerStore) CompleteHTTPDeliveryJob(context.Context, int64, string, bool, string, time.Duration, int) error {
 	s.completed++
 	return nil
 }

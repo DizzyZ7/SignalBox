@@ -19,7 +19,7 @@ CREATE INDEX IF NOT EXISTS idx_delivery_attempts_history ON delivery_attempts(ev
 
 // CompleteHTTPDeliveryJob atomically persists the existing queue transition and
 // its observed result. A zero status means no HTTP response was observed.
-func (r *Repository) CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, sent bool, errText string, retryAfter time.Duration, httpStatus int) error {
+func (r *Repository) CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, claimToken string, sent bool, errText string, retryAfter time.Duration, httpStatus int) error {
 	if retryAfter <= 0 {
 		retryAfter = time.Minute
 	}
@@ -33,7 +33,7 @@ func (r *Repository) CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, s
 			    last_error = CASE WHEN $2 THEN NULL ELSE $3::text END,
 			    sent_at = CASE WHEN $2 THEN NOW() ELSE sent_at END,
 			    updated_at = NOW()
-			WHERE id = $1 AND status = 'processing' AND channel = 'http'
+			WHERE id = $1 AND status = 'processing' AND channel = 'http' AND locked_by = $6
 			RETURNING id, event_id, channel, attempts, status, updated_at, next_attempt_at
 		)
 		INSERT INTO delivery_attempts(event_id, channel, status, created_at, delivery_job_id, attempt_number, http_status, next_retry_at)
@@ -41,7 +41,7 @@ func (r *Repository) CompleteHTTPDeliveryJob(ctx context.Context, jobID int64, s
 		       updated_at, id, attempts, NULLIF($5::int, 0),
 		       CASE WHEN status = 'pending' THEN next_attempt_at END
 		FROM updated
-	`, jobID, sent, errText, durationSeconds(retryAfter), httpStatus)
+	`, jobID, sent, errText, durationSeconds(retryAfter), httpStatus, claimToken)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (r *Repository) ListHTTPDeliveryHistory(ctx context.Context, eventID int64,
 			                         ELSE a.status END,
 			       j.public_id, a.attempt_number, a.http_status, a.next_retry_at, 2, a.id
 			FROM delivery_attempts a LEFT JOIN jobs j ON j.id = a.delivery_job_id
-			WHERE a.event_id = $1 AND a.channel = 'http' AND (a.status IN ('failed', 'sent', 'retry_scheduled', 'enqueue_failed', 'circuit_deferred') OR (a.status = 'queued' AND NOT EXISTS (SELECT 1 FROM jobs)))
+			WHERE a.event_id = $1 AND a.channel = 'http' AND (a.status IN ('failed', 'sent', 'retry_scheduled', 'enqueue_failed', 'lease_recovered', 'circuit_deferred') OR (a.status = 'queued' AND NOT EXISTS (SELECT 1 FROM jobs)))
 			UNION ALL
 			SELECT a.created_at, 'replay_requested', NULL, NULL, NULL, NULL, 3, a.id
 			FROM admin_audit_events a WHERE a.action = 'events:replay' AND a.target_id = $2 AND a.status_code BETWEEN 200 AND 299

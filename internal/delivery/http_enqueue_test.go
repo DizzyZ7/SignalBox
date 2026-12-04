@@ -65,15 +65,15 @@ func (s *enqueueCaptureStore) ClaimDeliveryJobs(context.Context, string, int, ti
 	return nil, nil
 }
 
-func (s *enqueueCaptureStore) CompleteHTTPDeliveryJob(context.Context, int64, bool, string, time.Duration, int) error {
+func (s *enqueueCaptureStore) CompleteHTTPDeliveryJob(context.Context, int64, string, bool, string, time.Duration, int) error {
 	return nil
 }
 
-func (s *enqueueCaptureStore) MarkDeliveryJobSent(context.Context, int64) error {
+func (s *enqueueCaptureStore) MarkDeliveryJobSent(context.Context, int64, string) error {
 	return nil
 }
 
-func (s *enqueueCaptureStore) MarkDeliveryJobFailed(context.Context, int64, string, time.Duration) error {
+func (s *enqueueCaptureStore) MarkDeliveryJobFailed(context.Context, int64, string, string, time.Duration) error {
 	return nil
 }
 

@@ -300,3 +300,18 @@ If database is unavailable:
 - check disk space;
 - check PostgreSQL logs;
 - restore from backup if the volume is corrupted.
+
+## Recovering abandoned deliveries
+
+Expired `processing` jobs are eligible for a new claim. Each claim has its own ownership token; stale workers cannot commit a result after another worker reclaims the job. A sequential worker claims one job at a time, up to the configured batch size per tick. The effective worker lease has a 30-second minimum to cover existing network/DB timeouts. HTTP history displays a recovery record without inventing an HTTP status or counting an unknown outcome as a completed attempt.
+
+Delivery is at least once, not exactly once: a receiver may already have accepted a request before the worker crashed. Deduplicate on the stable `X-SignalBox-Delivery-ID` if necessary. Telegram also may receive a duplicate. Stop old workers before upgrading, since older binaries do not fence completion by claim token. No new migration beyond 006 is required.
+
+For an isolated PostgreSQL test (Go 1.25+, Docker):
+
+```bash
+docker run --rm -d --name signalbox-lease-demo -e POSTGRES_DB=signalbox_lease_demo -e POSTGRES_USER=signalbox -e POSTGRES_PASSWORD=signalbox -p 127.0.0.1:55433:5432 postgres:16-alpine
+until docker exec signalbox-lease-demo pg_isready -U signalbox -d signalbox_lease_demo; do sleep 1; done
+SIGNALBOX_TEST_DATABASE_URL='postgres://signalbox:signalbox@127.0.0.1:55433/signalbox_lease_demo?sslmode=disable' go test -count=1 -v ./internal/storage -run TestDeliveryLeaseRecovery
+docker stop signalbox-lease-demo
+```
